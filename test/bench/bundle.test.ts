@@ -148,15 +148,15 @@ describe("benchmark", () => {
     // it), also reported as the deprecated `_` alias.
     // +207B raw / +111B gzip: unnamed captures are numbered over the whole
     // pattern (URLPattern), so the route without a `{…}?` group keys them like
-    // the one with it (`skipGroup`, counted by `_add` itself).
+    // the one with it (`groupUnnamed`, counted by `_add` itself).
     // +67B raw / +25B gzip: early bails keep `{…}?` groups without unnamed
-    // captures as fast as before (no `skipGroup` counting).
+    // captures as fast as before (no `groupUnnamed` counting).
     // +~224B raw / +~119B gzip: a regex group right after a `{…}` group
     // ending in a param is an unnamed capture next to it, as in URLPattern
     // (`joinGroup` gives the param its lazy constraint, emitted as `[^/]+?`
     // only before a group; `/{:foo}(.*)` was `/:foo(.*)`), and a `?` / `+` /
     // `*` group right after a param, constraint, group or `*` throws
-    // (`/*{*}` was `/**`). `skipGroup` counts a left-out group joined the
+    // (`/*{*}` was `/**`). `groupUnnamed` counts a left-out group joined the
     // same way, so unnamed keys after it line up (`/:a{(\d+)}?/*`).
     // +136B raw / +60B gzip: a dynamic segment's registration identity is its
     // literal text percent-encoded like its regex (`dynamicKey`), so
@@ -178,7 +178,7 @@ describe("benchmark", () => {
     // `/` in front (`absolutePattern`); each of its expansions does unless it
     // starts with one, so `{/:a}?/b` is `/:a/b` or `/b`, not `//b`. Its
     // removal identity is marked apart from `/{…}`'s (`{a}?/b` vs `/{a}?/b`),
-    // `skipGroup` counts a relative one's captures after its `/`, and text
+    // `groupUnnamed` counts a relative one's captures after its `/`, and text
     // right after a leading `{/…}?` (`{/a}?b`) throws.
     // +361B raw / +217B gzip: a `*` is a greedy catch-all as in URLPattern
     // (one segment or more, none after the lookup path's trailing slash):
@@ -248,8 +248,12 @@ describe("benchmark", () => {
     // +0B raw / +12B gzip: `src/` regrouped by concept (`_pattern.ts`,
     // `_match.ts`, `_segment-regexp.ts`); the same code in another module
     // order.
-    expect(bytes).toBeLessThanOrEqual(15099); // <15.10kb
-    expect(gzipSize).toBeLessThanOrEqual(6501); // <6.51kb
+    // +82B raw / +46B gzip: a `**` a group names (`/**{:x}?/(\d+)`) keeps its
+    // number, so the captures after it are keyed alike in both expansions
+    // (`groupUnnamed` numbers the one with the group too; the `(\d+)` took
+    // the `**`'s key).
+    expect(bytes).toBeLessThanOrEqual(15181); // <15.19kb
+    expect(gzipSize).toBeLessThanOrEqual(6547); // <6.55kb
   });
 
   it("unused exports of the single-file build leave no code behind", async () => {

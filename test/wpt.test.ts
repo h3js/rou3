@@ -890,13 +890,17 @@ const UNNAMED_CAPTURE_CASES: [string, string, Result][] = [
   ["/(\\d+)/**", "/1/b/c", { "0": "1", "1": "b/c" }],
   // A regex group after a param's group is an unnamed capture (see
   // `GROUP_PARAM_CASES`); left out, it still uses up its number, so the `*`
-  // after it is `1` in both expansions (`skipGroup` joins it like the router)
+  // after it is `1` in both expansions (`groupUnnamed` joins it like the router)
   ["/:a{(\\d+)}?/*", "/x1/b", { a: "x", "0": "1", "1": "b" }],
   ["/:a{(\\d+)}?/*", "/x/b", { a: "x", "0": undefined, "1": "b" }],
   ["/:a{(\\d+)}?/**", "/x/b/c", { a: "x", "0": undefined, "1": "b/c" }],
   ["/:a{(\\d+)}?/*.png", "/x/b.png", { a: "x", "0": undefined, "1": "b" }],
   ["/{:foo}?(\\d+)/*", "/a1/b", { foo: "a", "0": "1", "1": "b" }],
   ["/{:foo}?(\\d+)/*", "/1/b", { foo: undefined, "0": "1", "1": "b" }],
+  // A `**` takes its number where a group names it too (`/**{:x}?` is
+  // `/**:x` or `/**`), so the group after it is `1` in both expansions
+  ["/**{:x}?/(\\d+)", "/a//12", { "0": "a/", "1": "12", x: undefined }],
+  ["/**{:x}?/(\\d+)", "/12", { "0": undefined, "1": "12", x: undefined }],
 ];
 
 describe("wpt urlpattern compatibility: unnamed captures", () => {

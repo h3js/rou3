@@ -1955,15 +1955,17 @@ function definedGroups(groups: Record<string, string | undefined> = {}): Record<
 
 // Unnamed captures are numbered over the whole pattern, as in URLPattern: a
 // left-out optional group uses up the numbers of the captures in it, so a
-// capture has one key in every route a pattern registers. `urlPattern`:
-// "same" where URLPattern gives the same groups (without the `_` alias),
-// "invalid" where it rejects the pattern (`{/**}`).
+// capture has one key in every route a pattern registers. A `**` takes its
+// number where a group names it too (`/**{:x}?` is `/**:x` or `/**`).
+// `urlPattern`: "same" where URLPattern gives the same groups (without the
+// `_` alias), "invalid" where it rejects the pattern (`{/**}`), its groups
+// where they differ (it has no `**:name`: the `**` takes what `x` does here).
 describe("unnamed captures are numbered over the whole pattern", () => {
   const cases: [
     route: string,
     path: string,
     params: Record<string, string>,
-    urlPattern: "same" | "invalid",
+    urlPattern: "same" | "invalid" | Record<string, string>,
   ][] = [
     ["/a{/(\\d+)}?/**", "/a/x/y", { 1: "x/y", _: "x/y" }, "same"],
     ["/a{/(\\d+)}?/**", "/a/1/y", { 0: "1", 1: "y", _: "y" }, "same"],
@@ -1988,6 +1990,113 @@ describe("unnamed captures are numbered over the whole pattern", () => {
     ["/{/**}?/(\\d+)", "//b/1", { 0: "b", 1: "1", _: "b" }, "invalid"],
     ["/a{/**}?/(\\d+)-:x?", "/a/1-c", { 1: "1", x: "c" }, "invalid"],
     ["/a{/**}?/(\\d+)-:x?", "/a/z/1-c", { 0: "z", 1: "1", x: "c", _: "z" }, "invalid"],
+    // A group that names a `**`: the `**` is `0` (unset where named), so the
+    // captures after it keep their numbers in both routes
+    ["/**{:x}?/(\\d+)", "/a/12", { x: "a", 1: "12" }, { 0: "a", 1: "12" }],
+    ["/**{:x}?/(\\d+)", "/a/b/12", { x: "a/b", 1: "12" }, { 0: "a/b", 1: "12" }],
+    ["/**{:x}?/(\\d+)", "/a//12", { 0: "a/", 1: "12", _: "a/" }, "same"],
+    ["/**{:x}?/(\\d+)", "/12", { 1: "12" }, "same"],
+    ["/a/**{:x}?/(\\d+)", "/a/b/12", { x: "b", 1: "12" }, { 0: "b", 1: "12" }],
+    ["/a/**{:x}?/(\\d+)", "/a/b//12", { 0: "b/", 1: "12", _: "b/" }, "same"],
+    ["/a/**{:x}?/(\\d+)", "/a/12", { 1: "12" }, "same"],
+    ["/**{:x}?{/(\\d+)}?", "/a/12", { x: "a", 1: "12" }, { 0: "a/12" }],
+    ["/**{:x}?{/(\\d+)}?", "/a//12", { 0: "a/", 1: "12", _: "a/" }, { 0: "a//12" }],
+    ["/**{:x}?{/(\\d+)}?", "/a/b", { x: "a/b" }, { 0: "a/b" }],
+    ["/**{:x}?{/(\\d+)}?", "/a//b", { 0: "a//b", _: "a//b" }, "same"],
+    ["/**{:x}?/(\\d+)/(\\w+)", "/a/12/b", { x: "a", 1: "12", 2: "b" }, { 0: "a", 1: "12", 2: "b" }],
+    ["/**{:x}?/(\\d+)/(\\w+)", "/a//12/b", { 0: "a/", 1: "12", 2: "b", _: "a/" }, "same"],
+    ["/**{:x}?/(\\d+)/(\\w+)", "/12/b", { 1: "12", 2: "b" }, "same"],
+    ["/**{:x/(\\d+)}?/(\\w+)", "/a/12/b", { x: "a", 1: "12", 2: "b" }, "invalid"],
+    ["/**{:x/(\\d+)}?/(\\w+)", "/a/b", { 0: "a", 2: "b", _: "a" }, "invalid"],
+    ["/(a)/**{:x}?/(\\d+)", "/a/b/12", { 0: "a", x: "b", 2: "12" }, { 0: "a", 1: "b", 2: "12" }],
+    ["/(a)/**{:x}?/(\\d+)", "/a/12", { 0: "a", 2: "12" }, "same"],
+    // ... after another group too
+    [
+      "/a{/(\\d+)}?/**{:x}?/(\\w+)",
+      "/a/1/b/c",
+      { 0: "1", x: "b", 2: "c" },
+      { 0: "1", 1: "b", 2: "c" },
+    ],
+    ["/a{/(\\d+)}?/**{:x}?/(\\w+)", "/a/b/c", { x: "b", 2: "c" }, { 1: "b", 2: "c" }],
+    ["/a{/(\\d+)}?/**{:x}?/(\\w+)", "/a/b//c", { 1: "b/", 2: "c", _: "b/" }, "same"],
+    ["/a{/(\\d+)}?/**{:x}?/(\\w+)", "/a/1//c", { 0: "1", 1: "", 2: "c", _: "" }, "same"],
+    // ... after params (no number), and after more unnamed captures
+    ["/:a/**{:x}?/(\\d+)", "/p/b/12", { a: "p", x: "b", 1: "12" }, { a: "p", 0: "b", 1: "12" }],
+    ["/:a/**{:x}?/(\\d+)", "/p/b//12", { a: "p", 0: "b/", 1: "12", _: "b/" }, "same"],
+    [
+      "/a{/:b}?/**{:x}?/(\\d+)",
+      "/a/p/q/12",
+      { b: "p", x: "q", 1: "12" },
+      { b: "p", 0: "q", 1: "12" },
+    ],
+    ["/a{/:b}?/**{:x}?/(\\d+)", "/a/p//12", { b: "p", 0: "", 1: "12", _: "" }, "same"],
+    ["/a{/:b}?/**{:x}?/(\\d+)", "/a/12", { 1: "12" }, "same"],
+    [
+      "/(a)/(b)/**{:x}?/(\\d+)/(\\w+)",
+      "/a/b/c/12/z",
+      { 0: "a", 1: "b", x: "c", 3: "12", 4: "z" },
+      { 0: "a", 1: "b", 2: "c", 3: "12", 4: "z" },
+    ],
+    [
+      "/(a)/(b)/**{:x}?/(\\d+)/(\\w+)",
+      "/a/b/c//12/z",
+      { 0: "a", 1: "b", 2: "c/", 3: "12", 4: "z", _: "c/" },
+      "same",
+    ],
+    ["/(a)/(b)/**{:x}?/(\\d+)/(\\w+)", "/a/b/12/z", { 0: "a", 1: "b", 3: "12", 4: "z" }, "same"],
+    // ... a constrained param, a leading group, a group inside a segment
+    [
+      "/:a(\\w+)/**{:x}?/(\\d+)",
+      "/p/b/12",
+      { a: "p", x: "b", 1: "12" },
+      { a: "p", 0: "b", 1: "12" },
+    ],
+    ["/{:a}?/**{:x}?/(\\d+)", "/p/b/12", { a: "p", x: "b", 1: "12" }, { a: "p", 0: "b", 1: "12" }],
+    ["/{:a}?/**{:x}?/(\\d+)", "//b/12", { x: "b", 1: "12" }, { 0: "b", 1: "12" }],
+    ["/{:a}?/**{:x}?/(\\d+)", "/p/12", { a: "p", 1: "12" }, "same"],
+    [
+      "/a{-:b}?/**{:x}?/(\\d+)",
+      "/a-p/q/12",
+      { b: "p", x: "q", 1: "12" },
+      { b: "p", 0: "q", 1: "12" },
+    ],
+    ["/a{-:b}?/**{:x}?/(\\d+)", "/a/q/12", { x: "q", 1: "12" }, { 0: "q", 1: "12" }],
+    ["/a{-:b}?/**{:x}?/(\\d+)", "/a-p/q//12", { b: "p", 0: "q/", 1: "12", _: "q/" }, "same"],
+    // ... a segment with a capture and a param, a param after the `**`
+    [
+      "/(a)-:n/**{:x}?/(\\d+)",
+      "/a-1/c/12",
+      { 0: "a", n: "1", x: "c", 2: "12" },
+      { 0: "a", n: "1", 1: "c", 2: "12" },
+    ],
+    ["/(a)-:n/**{:x}?/(\\d+)", "/a-1/12", { 0: "a", n: "1", 2: "12" }, "same"],
+    [
+      "/:a/(b)/**{:x}?/:c/(\\d+)",
+      "/p/b/q/r/12",
+      { a: "p", 0: "b", x: "q", c: "r", 2: "12" },
+      { a: "p", 0: "b", 1: "q", c: "r", 2: "12" },
+    ],
+    [
+      "/:a/(b)/**{:x}?/:c/(\\d+)",
+      "/p/b/q//r/12",
+      { a: "p", 0: "b", 1: "q/", c: "r", 2: "12", _: "q/" },
+      "same",
+    ],
+    ["/:a/(b)/**{:x}?/:c/(\\d+)", "/p/b/r/12", { a: "p", 0: "b", c: "r", 2: "12" }, "same"],
+    // ... and where the group is not optional (`/**{:x}` is `/**:x`)
+    ["/**{:x}/(\\d+)", "/a/12", { x: "a", 1: "12" }, { 0: "", x: "a", 1: "12" }],
+    [
+      "/(a)/**{:x}/(\\d+)",
+      "/a/b/12",
+      { 0: "a", x: "b", 2: "12" },
+      { 0: "a", 1: "", x: "b", 2: "12" },
+    ],
+    // Nothing after the `**` to number, a named param, a group of plain text
+    ["/(a)/**{:x}?", "/a/b", { 0: "a", x: "b" }, { 0: "a", 1: "b" }],
+    ["/(a)/**{:x}?", "/a", { 0: "a" }, "same"],
+    ["/**{:x}?/:n(\\d+)", "/a/12", { x: "a", n: "12" }, { 0: "a", n: "12" }],
+    ["/**{:x}?/:n(\\d+)", "/a//12", { 0: "a/", n: "12", _: "a/" }, "same"],
+    ["/**{x}?/(\\d+)", "/a/12", { 0: "a", 1: "12", _: "a" }, "same"],
   ];
 
   for (const [route, path, params] of cases) {
@@ -2017,6 +2126,14 @@ describe("unnamed captures are numbered over the whole pattern", () => {
     });
   }
 
+  it("throws for a name the group repeats, quoting the pattern", () => {
+    for (const route of ["/:x/**{:x}?/(\\d+)", "/**{:x}?/:x/(\\d+)", "/**{:x}/(\\d+)/:x"]) {
+      const error = `rou3: duplicate param name "x" (${route})`;
+      expect(() => addRoute(createEmptyRouter(), "GET", route), route).toThrow(error);
+      expect(() => routeToRegExp(route), route).toThrow(error);
+    }
+  });
+
   it("gives a capture one key in every route a pattern registers", () => {
     const router = createEmptyRouter<string>();
     addRoute(router, "GET", "/a{/**}?/(\\d+).png", "png");
@@ -2042,7 +2159,9 @@ describe("unnamed captures are numbered over the whole pattern", () => {
       }
       const groups = new URLPatternCtor({ pathname: route }).exec({ pathname: path })?.pathname
         .groups;
-      expect(definedGroups(groups), `${route} on ${path}`).toEqual(numberedOnly(route, params));
+      expect(definedGroups(groups), `${route} on ${path}`).toEqual(
+        urlPattern === "same" ? numberedOnly(route, params) : urlPattern,
+      );
     }
   });
 });
