@@ -2020,8 +2020,77 @@ describe("unnamed captures are numbered over the whole pattern", () => {
     ["/a{/(\\d+)}?/**{:x}?/(\\w+)", "/a/b/c", { x: "b", 2: "c" }, { 1: "b", 2: "c" }],
     ["/a{/(\\d+)}?/**{:x}?/(\\w+)", "/a/b//c", { 1: "b/", 2: "c", _: "b/" }, "same"],
     ["/a{/(\\d+)}?/**{:x}?/(\\w+)", "/a/1//c", { 0: "1", 1: "", 2: "c", _: "" }, "same"],
+    // ... after params (no number), and after more unnamed captures
+    ["/:a/**{:x}?/(\\d+)", "/p/b/12", { a: "p", x: "b", 1: "12" }, { a: "p", 0: "b", 1: "12" }],
+    ["/:a/**{:x}?/(\\d+)", "/p/b//12", { a: "p", 0: "b/", 1: "12", _: "b/" }, "same"],
+    [
+      "/a{/:b}?/**{:x}?/(\\d+)",
+      "/a/p/q/12",
+      { b: "p", x: "q", 1: "12" },
+      { b: "p", 0: "q", 1: "12" },
+    ],
+    ["/a{/:b}?/**{:x}?/(\\d+)", "/a/p//12", { b: "p", 0: "", 1: "12", _: "" }, "same"],
+    ["/a{/:b}?/**{:x}?/(\\d+)", "/a/12", { 1: "12" }, "same"],
+    [
+      "/(a)/(b)/**{:x}?/(\\d+)/(\\w+)",
+      "/a/b/c/12/z",
+      { 0: "a", 1: "b", x: "c", 3: "12", 4: "z" },
+      { 0: "a", 1: "b", 2: "c", 3: "12", 4: "z" },
+    ],
+    [
+      "/(a)/(b)/**{:x}?/(\\d+)/(\\w+)",
+      "/a/b/c//12/z",
+      { 0: "a", 1: "b", 2: "c/", 3: "12", 4: "z", _: "c/" },
+      "same",
+    ],
+    ["/(a)/(b)/**{:x}?/(\\d+)/(\\w+)", "/a/b/12/z", { 0: "a", 1: "b", 3: "12", 4: "z" }, "same"],
+    // ... a constrained param, a leading group, a group inside a segment
+    [
+      "/:a(\\w+)/**{:x}?/(\\d+)",
+      "/p/b/12",
+      { a: "p", x: "b", 1: "12" },
+      { a: "p", 0: "b", 1: "12" },
+    ],
+    ["/{:a}?/**{:x}?/(\\d+)", "/p/b/12", { a: "p", x: "b", 1: "12" }, { a: "p", 0: "b", 1: "12" }],
+    ["/{:a}?/**{:x}?/(\\d+)", "//b/12", { x: "b", 1: "12" }, { 0: "b", 1: "12" }],
+    ["/{:a}?/**{:x}?/(\\d+)", "/p/12", { a: "p", 1: "12" }, "same"],
+    [
+      "/a{-:b}?/**{:x}?/(\\d+)",
+      "/a-p/q/12",
+      { b: "p", x: "q", 1: "12" },
+      { b: "p", 0: "q", 1: "12" },
+    ],
+    ["/a{-:b}?/**{:x}?/(\\d+)", "/a/q/12", { x: "q", 1: "12" }, { 0: "q", 1: "12" }],
+    ["/a{-:b}?/**{:x}?/(\\d+)", "/a-p/q//12", { b: "p", 0: "q/", 1: "12", _: "q/" }, "same"],
+    // ... a segment with a capture and a param, a param after the `**`
+    [
+      "/(a)-:n/**{:x}?/(\\d+)",
+      "/a-1/c/12",
+      { 0: "a", n: "1", x: "c", 2: "12" },
+      { 0: "a", n: "1", 1: "c", 2: "12" },
+    ],
+    ["/(a)-:n/**{:x}?/(\\d+)", "/a-1/12", { 0: "a", n: "1", 2: "12" }, "same"],
+    [
+      "/:a/(b)/**{:x}?/:c/(\\d+)",
+      "/p/b/q/r/12",
+      { a: "p", 0: "b", x: "q", c: "r", 2: "12" },
+      { a: "p", 0: "b", 1: "q", c: "r", 2: "12" },
+    ],
+    [
+      "/:a/(b)/**{:x}?/:c/(\\d+)",
+      "/p/b/q//r/12",
+      { a: "p", 0: "b", 1: "q/", c: "r", 2: "12", _: "q/" },
+      "same",
+    ],
+    ["/:a/(b)/**{:x}?/:c/(\\d+)", "/p/b/r/12", { a: "p", 0: "b", c: "r", 2: "12" }, "same"],
     // ... and where the group is not optional (`/**{:x}` is `/**:x`)
     ["/**{:x}/(\\d+)", "/a/12", { x: "a", 1: "12" }, { 0: "", x: "a", 1: "12" }],
+    [
+      "/(a)/**{:x}/(\\d+)",
+      "/a/b/12",
+      { 0: "a", x: "b", 2: "12" },
+      { 0: "a", 1: "", x: "b", 2: "12" },
+    ],
     // Nothing after the `**` to number, a named param, a group of plain text
     ["/(a)/**{:x}?", "/a/b", { 0: "a", x: "b" }, { 0: "a", 1: "b" }],
     ["/(a)/**{:x}?", "/a", { 0: "a" }, "same"],
@@ -2056,6 +2125,14 @@ describe("unnamed captures are numbered over the whole pattern", () => {
       }
     });
   }
+
+  it("throws for a name the group repeats, quoting the pattern", () => {
+    for (const route of ["/:x/**{:x}?/(\\d+)", "/**{:x}?/:x/(\\d+)", "/**{:x}/(\\d+)/:x"]) {
+      const error = `rou3: duplicate param name "x" (${route})`;
+      expect(() => addRoute(createEmptyRouter(), "GET", route), route).toThrow(error);
+      expect(() => routeToRegExp(route), route).toThrow(error);
+    }
+  });
 
   it("gives a capture one key in every route a pattern registers", () => {
     const router = createEmptyRouter<string>();
