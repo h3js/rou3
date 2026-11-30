@@ -13,7 +13,7 @@ import {
   type Unnamed,
 } from "../_pattern.ts";
 import { getParamRegexp } from "../_segment-regexp.ts";
-import { addRoute, skipGroup } from "../operations/add.ts";
+import { addRoute, groupUnnamed } from "../operations/add.ts";
 import { appendsCleanly, canBeEmpty, isOptionalGroups } from "./_scan.ts";
 import { ANY_TAIL, openOptionals, withTrailingSlash } from "./_trailing-slash.ts";
 import { determinize } from "./_determinize.ts";
@@ -91,7 +91,7 @@ export function routeToRegExp(route: string = "/"): RegExp {
 
 /**
  * `routeToRegExp` of `route`, an expansion of `input` (quoted in errors),
- * whose unnamed captures are keyed by `unnamed` (see `skipGroup`).
+ * whose unnamed captures are keyed by `unnamed` (see `groupUnnamed`).
  */
 function toRegExp(route: string, input: string, unnamed?: Unnamed): RegExp {
   // Compile a single optional group (`{...}?`) inline as `(?:...)?`
@@ -114,15 +114,10 @@ function toRegExp(route: string, input: string, unnamed?: Unnamed): RegExp {
   if (groupExpanded) {
     // Expansions can compile to the same regex (`/a/:x+/b{c}?` is `/a/**:x`
     // either way): `alternation` keeps one copy of each. The one without a
-    // group keys its unnamed captures like the one with it (`skipGroup`).
+    // group keys its unnamed captures like the one with it (`groupUnnamed`).
+    const keys = groups ? groupUnnamed(route, input, unnamed) : [];
     return alternation(
-      groupExpanded.map((expandedRoute, i) =>
-        toRegExp(
-          expandedRoute,
-          input,
-          groups && i > 0 ? skipGroup(route, input, unnamed) : unnamed,
-        ),
-      ),
+      groupExpanded.map((expandedRoute, i) => toRegExp(expandedRoute, input, keys[i] || unnamed)),
       input,
     );
   }
@@ -264,15 +259,11 @@ function inlineOptionalGroup(route: string, input: string, unnamed?: Unnamed): R
   // segments counted as optional ones (see `lazyCatchAll`). Before more of the
   // route, a catch-all can only be in the shared tail, after the group.
   const extra = suf === "" && body.charCodeAt(0) === 47 /* '/' */ ? splitRoute(body) : [];
-  // The base keys its unnamed captures like the full route (`skipGroup`), so
-  // the two line up
-  const [baseSegs, baseOwnSep, baseOpenTail] = routeToRegExpSegments(
-    base,
-    input,
-    extra,
-    skipGroup(route, input, unnamed),
-  );
-  const [fullSegs, fullOwnSep, openTail] = routeToRegExpSegments(full, input, extra, unnamed);
+  // The base keys its unnamed captures like the full route (`groupUnnamed`),
+  // so the two line up
+  const [fullKeys, baseKeys] = groupUnnamed(route, input, unnamed);
+  const [baseSegs, baseOwnSep, baseOpenTail] = routeToRegExpSegments(base, input, extra, baseKeys);
+  const [fullSegs, fullOwnSep, openTail] = routeToRegExpSegments(full, input, extra, fullKeys);
   const baseLen = baseSegs.length;
   const fullLen = fullSegs.length;
   // A `*` that may end a route: the base's ending must be the full one's, or
@@ -657,7 +648,7 @@ function joinSegments(segments: string[], ownSeparator: boolean): string {
  * whether a plain `/?$` ends it exactly (`openTail`). `extra`: the segments
  * of an inline `{…}?` group that follows `route` (see `lazyCatchAll`).
  * `input`: the pattern `route` expands, quoted in errors. `unnamed`: the key
- * of each unnamed capture in `input` (see `skipGroup`).
+ * of each unnamed capture in `input` (see `groupUnnamed`).
  */
 function routeToRegExpSegments(
   route: string,

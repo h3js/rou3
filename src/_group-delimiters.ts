@@ -98,7 +98,7 @@ export function expandGroupDelimiters(path: string, input: string = path): strin
     /^:[A-Za-z_]\w*(\([^)]*\))?$/.test(body) &&
     (!suf || suf[0] === "/")
   ) {
-    // Alone: the caller expands (and numbers, `skipGroup`) the next group
+    // Alone: the caller expands (and numbers, `groupUnnamed`) the next group
     return [pre + body + "?" + suf];
   }
 

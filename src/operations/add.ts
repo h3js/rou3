@@ -85,7 +85,7 @@ let variants: object | undefined;
  * `/a/` vs `/a`) share one identity. `input` is the pattern as written, quoted
  * in errors (an expansion is rewritten: `:x+` is `**:x`). `unnamed` maps the
  * index of an unnamed capture in `path` to its key in `input` (see
- * `skipGroup`). Returns how many unnamed captures `path` has.
+ * `groupUnnamed`). Returns how many unnamed captures `path` has.
  */
 function _add<T>(
   ctx: RouterContext<T>,
@@ -103,18 +103,10 @@ function _add<T>(
       route ??= expandedRouteId(path);
       variants ??= {};
     }
-    _add(ctx, method, groupExpanded[0], data, route, input, unnamed);
-    if (groupExpanded[1] !== undefined) {
-      // A pattern without a `*` or `(` has no unnamed capture to renumber
-      _add(
-        ctx,
-        method,
-        groupExpanded[1],
-        data,
-        route,
-        input,
-        /[*(]/.test(path) ? skipGroup(path, input, unnamed) : unnamed,
-      );
+    // A pattern without a `*` or `(` has no unnamed capture to renumber
+    const keys = /[*(]/.test(path) ? groupUnnamed(path, input, unnamed) : [unnamed, unnamed];
+    for (let i = 0; i < groupExpanded.length; i++) {
+      _add(ctx, method, groupExpanded[i], data, route, input, keys[i]);
     }
     return 0;
   }
@@ -371,22 +363,34 @@ function _insert<T>(
 const same: Unnamed = (index) => index;
 
 /**
- * The `unnamed` numbering of `path` without its first group (a `{…}?`), given
- * `path`'s: unnamed captures are numbered over the whole pattern, as in
- * URLPattern, so the ones in a left-out group use up their numbers (in
- * `/a{/(\d+)}?/**`, the `**` is `1` on `/a/x/y` too). Counted by `_add`
- * itself on the text before the group, with and without it.
+ * The `unnamed` numberings of `path` with and without its first group (a
+ * `{…}` / `{…}?`), given `path`'s: unnamed captures are numbered over the
+ * whole pattern, as in URLPattern, so the ones in a left-out group use up
+ * their numbers (in `/a{/(\d+)}?/**`, the `**` is `1` on `/a/x/y` too), and so
+ * does a `**` the group names (`/**{:x}?/(\d+)` is `/**:x/(\d+)` or
+ * `/**\/(\d+)`: the `(\d+)` is `1` in both). Counted by `_add` itself on the
+ * text before the group, with and without it.
  */
-export function skipGroup(path: string, input: string, unnamed: Unnamed = same): Unnamed {
+export function groupUnnamed(
+  path: string,
+  input: string,
+  unnamed: Unnamed = same,
+): [withGroup: Unnamed, withoutGroup: Unnamed] {
   const [pre, body] = scanFirstGroup(path)!;
   // A group without a `*` or `(` holds no unnamed capture (unless it extends
   // a `**`: `**.md` is `**` and `*.md`), so most (`{-:title}?`) skip nothing
-  if (!/[*(]/.test(body) && !pre.endsWith("*")) return unnamed;
+  if (!/[*(]/.test(body) && !pre.endsWith("*")) return [unnamed, unnamed];
   const count = (p: string) => _add(createRouter(), "", p, undefined, undefined, input);
   const before = count(pre);
+  // A `:name` right after a `**` segment names it (`**:x`): one unnamed
+  // capture of `pre` less in the route with the group
+  const named = pre.endsWith("/**") && body.charCodeAt(0) === 58 /* : */ ? 1 : 0;
   // Joined like `expandGroupDelimiters` joins them: `/:a{(\d+)}?` holds an
   // unnamed `(\d+)`, not `:a`'s constraint; a relative leading group is
   // read after its `/` (`{(\d+)}?/*`)
-  const skip = count(absolutePattern(joinGroup(pre, body, input))) - before;
-  return skip ? (index) => unnamed(index < before ? index : index + skip) : unnamed;
+  const skip = count(absolutePattern(joinGroup(pre, body, input))) - before + named;
+  return [
+    named ? (index) => unnamed(index < before - 1 ? index : index + 1) : unnamed,
+    skip ? (index) => unnamed(index < before ? index : index + skip) : unnamed,
+  ];
 }
