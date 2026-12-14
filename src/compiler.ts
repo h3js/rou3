@@ -465,8 +465,15 @@ function compileFinalMatch(
       const star = !lastParam[2] && !!lastParam[3] && !lastParam[5];
       if (star) starWeight = 2;
       if (!lastParam[2] && !star) {
-        // It needs a segment (a `**:name`)
+        // It needs a segment (a `**:name` or a split `*` like `pre*`)
         conditions.push(`l>${currentIdx}`);
+        if (lastParam[3]) {
+          // A split `*` still needs the next segment, but weighs a star
+          // (2 points) rather than a full condition (4), matching
+          // `_selectMatcher` and `pushSorted`.
+          guardConditions++;
+          starWeight = 2;
+        }
       } else if (lastParam[0] < 0 && paramsMap.length > 1) {
         // Optional `**` / `*` tail, but the required leading param(s) must be
         // present (a regex never tests a missing segment, `"undefined"`)
