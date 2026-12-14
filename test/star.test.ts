@@ -734,6 +734,62 @@ describe("`*` vs `**` priority and ordering", () => {
     }
   });
 
+  it("matches interpreter priority when an in-segment `*` overlaps a mixed-param `**:name` route (#253)", () => {
+    for (const [routes, paths] of [
+      [
+        ["/a-*", "/:w-:h/**:r"],
+        [
+          ["/a-x/z", "/:w-:h/**:r", { w: "a", h: "x", r: "z" }, ["/a-*", "/:w-:h/**:r"]],
+          ["/a-x", "/a-*", { 0: "x" }, ["/a-*"]],
+          ["/a-x/", "/a-*", { 0: "x" }, ["/a-*"]],
+        ],
+      ],
+      [
+        ["/p/a-*", "/p/:w-:h/**:r"],
+        [
+          ["/p/a-x/z", "/p/:w-:h/**:r", { w: "a", h: "x", r: "z" }, ["/p/a-*", "/p/:w-:h/**:r"]],
+          ["/p/a-x", "/p/a-*", { 0: "x" }, ["/p/a-*"]],
+        ],
+      ],
+    ] as const) {
+      for (const order of [[...routes], [...routes].reverse()]) {
+        const router = createRouter<string>();
+        for (const route of order) addRoute(router, "GET", route, route);
+        const jit = compileRouter(router);
+        const jitAll = compileRouter(router, { matchAll: true });
+        const aot = new Function(`return ${compileRouterToString(router)}`)();
+        const aotAll = new Function(
+          `return ${compileRouterToString(router, { matchAll: true })}`,
+        )();
+        for (const [path, best, params, all] of paths) {
+          const label = `${order.join(", ")} -> ${path}`;
+          for (const match of [
+            findRoute(router, "GET", path),
+            jit("GET", path),
+            aot("GET", path),
+          ]) {
+            expect({ data: match?.data, params: match && { ...match.params } }, label).toEqual({
+              data: best,
+              params,
+            });
+          }
+          expect(
+            findAllRoutes(router, "GET", path).map((m) => m.data),
+            label,
+          ).toEqual(all);
+          expect(
+            jitAll("GET", path).map((m: { data: string }) => m.data),
+            label,
+          ).toEqual(all);
+          expect(
+            aotAll("GET", path).map((m: { data: string }) => m.data),
+            label,
+          ).toEqual(all);
+        }
+      }
+    }
+  });
+
   it("an optional segment before a static one (docs/reference.md differences)", () => {
     // The static `a` wins over `:x`, so the route without `:x` does; the
     // regex (and URLPattern) match left to right. Same paths, other captures.
