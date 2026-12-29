@@ -135,7 +135,7 @@ type ScanWildcard<
             Rest,
             Count,
             Acc,
-            TPath extends `{${string}}?${string}` ? GroupOptional<TPath> : false,
+            Rest extends `${string}}?${string}` ? GroupOptional<Rest> : false,
             S
           >
         : C extends "}"
@@ -185,12 +185,44 @@ type EndingStar<S extends string, Otherwise extends boolean> = S extends `(.*)${
   ? true
   : Otherwise;
 
-// Whether the `{…}` group `TPath` starts with is optional (its first `}` is
-// followed by `?`)
-type GroupOptional<TPath extends string> = TPath extends `{${string}}${infer After}`
-  ? After extends `?${string}`
-    ? true
-    : false
+// Whether the `{…}` group whose body follows `{` is optional (its closing `}`
+// outside escapes and `(...)` is followed by `?`)
+type GroupOptional<S extends string> = S extends `${string}${"\\" | "("}${string}`
+  ? ScanGroupEnd<S>
+  : S extends `${string}}${infer After}`
+    ? After extends `?${string}`
+      ? true
+      : false
+    : false;
+
+type ScanGroupEnd<
+  S extends string,
+  Depth extends unknown[] = [],
+> = S extends `${infer A}${infer B}${infer C}${infer D}${infer E}${infer F}${infer G}${infer H}${infer Rest}`
+  ? `${A}${B}${C}${D}${E}${F}${G}${H}` extends `${string}${"\\" | "(" | ")" | "}"}${string}`
+    ? ScanGroupEndChar<S, Depth>
+    : ScanGroupEnd<Rest, Depth>
+  : ScanGroupEndChar<S, Depth>;
+
+type ScanGroupEndChar<
+  S extends string,
+  Depth extends unknown[],
+> = S extends `${infer C}${infer Rest}`
+  ? C extends "\\"
+    ? ScanGroupEnd<Rest extends `${string}${infer R}` ? R : Rest, Depth>
+    : C extends "("
+      ? ScanGroupEnd<Rest, [...Depth, C]>
+      : C extends ")"
+        ? Depth extends [unknown, ...infer D]
+          ? ScanGroupEnd<Rest, D>
+          : ScanGroupEnd<Rest, Depth>
+        : C extends "}"
+          ? Depth extends []
+            ? Rest extends `?${string}`
+              ? true
+              : false
+            : ScanGroupEnd<Rest, Depth>
+          : ScanGroupEnd<Rest, Depth>
   : false;
 
 type Digit = "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9";
@@ -227,37 +259,78 @@ type SkipGroup<S extends string, Depth extends unknown[] = []> = S extends `${in
         : SkipGroup<Rest, Depth>
   : S;
 
-// `[name, optional]` for each `:name` (an escaped `\:` and the `:` of a `(?:`
-// group are no param). `Start`: `TPath` starts a segment.
+// `[name, optional]` for each `:name` (an escaped `\:` and `:` inside `(...)`
+// are no param), tracking enclosing `{…}?` group state `Opt`. `Start`: `TPath`
+// starts a segment.
 type ExtractParams<
   TPath extends string,
   Start extends boolean = true,
+  Opt extends boolean = false,
 > = TPath extends `${infer Pre}:${infer Rest}`
-  ? Pre extends `${string}${"\\" | "(?"}`
-    ? ExtractParams<Rest, false>
-    : ParamAt<Rest, NameRun<Rest>, Pre extends "" ? Start : Pre extends `${string}/` ? true : false>
+  ? Pre extends `${string}${"\\" | "(" | "{" | "}"}${string}`
+    ? ScanToColon<TPath, Start, Opt>
+    : ParamAt<
+        Rest,
+        NameRun<Rest>,
+        Pre extends "" ? Start : Pre extends `${string}/` ? true : false,
+        Opt
+      >
+  : never;
+
+// Advance past escapes, `(...)` groups and `{…}` / `{…}?` delimiters to the
+// next real `:name`, updating `Opt` and `S` (whether `/` precedes the `:`)
+type ScanToColon<
+  TPath extends string,
+  S extends boolean,
+  Opt extends boolean,
+> = TPath extends `${infer A}${infer B}${infer C}${infer D}${infer E}${infer F}${infer G}${infer H}${infer Rest}`
+  ? `${A}${B}${C}${D}${E}${F}${G}${H}` extends `${string}${"\\" | "(" | "{" | "}" | ":"}${string}`
+    ? ScanColonChar<TPath, S, Opt>
+    : ScanToColon<Rest, H extends "/" ? true : false, Opt>
+  : ScanColonChar<TPath, S, Opt>;
+
+type ScanColonChar<
+  TPath extends string,
+  S extends boolean,
+  Opt extends boolean,
+> = TPath extends `${infer C}${infer Rest}`
+  ? C extends "\\"
+    ? ScanToColon<Rest extends `${string}${infer R}` ? R : Rest, false, Opt>
+    : C extends "("
+      ? ScanToColon<SkipGroup<TPath>, false, Opt>
+      : C extends "{"
+        ? ScanToColon<Rest, S, Rest extends `${string}}?${string}` ? GroupOptional<Rest> : false>
+        : C extends "}"
+          ? ScanToColon<Rest, false, false>
+          : C extends ":"
+            ? ParamAt<Rest, NameRun<Rest>, S, Opt>
+            : ScanToColon<Rest, C extends "/" ? true : false, Opt>
   : never;
 
 // `Segment`: the param starts its segment, where a `:name(.*)` (a `*` keyed
-// by name) ending the route is optional like a `*`
+// by name) ending the route is optional like a `*`. `Opt`: enclosing `{…}?`
+// optional group state.
 type ParamAt<
   Rest extends string,
   Name extends string,
   Segment extends boolean,
+  Opt extends boolean,
 > = Rest extends `${Name}${infer After}`
   ? AfterConstraint<After> extends infer Tail extends string
     ?
         | (Name extends ValidName<Name>
             ? [
                 Name,
-                OptionalParam<Tail> extends true
+                Opt extends true
                   ? true
-                  : Segment extends true
-                    ? EndingStar<After, false>
-                    : false,
+                  : OptionalParam<Tail> extends true
+                    ? true
+                    : Segment extends true
+                      ? EndingStar<After, false>
+                      : false,
               ]
             : never)
-        | ExtractParams<Tail, false>
+        | ExtractParams<Tail, false, Opt>
     : never
   : never;
 

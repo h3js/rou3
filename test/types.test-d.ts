@@ -235,6 +235,65 @@ describe("types", () => {
       expectTypeOf<InferRouteParams<"{:x}/b">>().toEqualTypeOf<{ x: string }>();
     });
 
+    it("should mark every param inside an optional group as possibly undefined", () => {
+      expectTypeOf<InferRouteParams<"/reports/:team{/:year/:month}?">>().toEqualTypeOf<{
+        team: string;
+        year: string | undefined;
+        month: string | undefined;
+      }>();
+      expectTypeOf<InferRouteParams<"/reports/:team{/:year.csv}?">>().toEqualTypeOf<{
+        team: string;
+        year: string | undefined;
+      }>();
+      expectTypeOf<InferRouteParams<"{/:a/:b}?/:c">>().toEqualTypeOf<{
+        a: string | undefined;
+        b: string | undefined;
+        c: string;
+      }>();
+      expectTypeOf<InferRouteParams<"{/:a/:b}/:c">>().toEqualTypeOf<{
+        a: string;
+        b: string;
+        c: string;
+      }>();
+      expectTypeOf<InferRouteParams<"/:a{/:b/fixed/:c}?/:d">>().toEqualTypeOf<{
+        a: string;
+        b: string | undefined;
+        c: string | undefined;
+        d: string;
+      }>();
+      expectTypeOf<InferRouteParams<"/a/\\{foo/:id\\}?">>().toEqualTypeOf<{ id: string }>();
+      expectTypeOf<InferRouteParams<"/{static\\:path/:id}?">>().toEqualTypeOf<{
+        id: string | undefined;
+      }>();
+      expectTypeOf<InferRouteParams<"/((?:a{1,2}?))/:id">>().toEqualTypeOf<{
+        "0": string;
+        id: string;
+      }>();
+      expectTypeOf<InferRouteParams<"/{(?:a|b{1,2})/:id}?">>().toEqualTypeOf<{
+        "0": string | undefined;
+        id: string | undefined;
+      }>();
+      expectTypeOf<InferRouteParams<"/:a(\\d{1,2}?)/:b">>().toEqualTypeOf<{
+        a: string;
+        b: string;
+      }>();
+      expectTypeOf<InferRouteParams<"/a{/(\\d+)/:x(\\d+)}?/:y">>().toEqualTypeOf<{
+        "0": string | undefined;
+        x: string | undefined;
+        y: string;
+      }>();
+      expectTypeOf<InferRouteParams<"/{a\\}b/:id}?">>().toEqualTypeOf<{
+        id: string | undefined;
+      }>();
+      expectTypeOf<InferRouteParams<"/a/**:x{/b/:y}?">>().toEqualTypeOf<{
+        x: string;
+        y: string | undefined;
+      }>();
+      expectTypeOf<
+        InferRouteParams<"{/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/:a/:b}?">
+      >().toEqualTypeOf<{ a: string | undefined; b: string | undefined }>();
+    });
+
     // Types read names like `addRoute` but don't validate routes: a name it
     // rejects (`:0`, `:id$`) gives no key.
     it("should give no key for an invalid param name", () => {
